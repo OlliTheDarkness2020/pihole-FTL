@@ -2358,6 +2358,27 @@ size_t answer_request(struct dns_header *header, char *limit, size_t qlen,
 	}
     }
   
+  /* If we couldn't answer (e.g. AAAA query with only A host record, or an
+     unsupported RR type) but the domain has local records from /etc/hosts
+     or DHCP, return NODATA instead of forwarding upstream. This prevents
+     upstream NXDOMAIN responses from overriding local domain existence. */
+  if (!ans)
+    {
+      struct crec *local;
+
+      for (local = cache_find_by_name(NULL, name, now, F_IPV4 | F_IPV6 | F_CNAME);
+	   local;
+	   local = cache_find_by_name(local, name, now, F_IPV4 | F_IPV6 | F_CNAME))
+	if (local->flags & (F_HOSTS | F_DHCP | F_CONFIG))
+	  {
+	    ans = 1;
+	    sec_data = 0;
+	    auth = 0;
+	    log_query(F_NEG | F_CONFIG | (qtype == T_A ? F_IPV4 : qtype == T_AAAA ? F_IPV6 : 0), name, NULL, NULL, 0);
+	    break;
+	  }
+    }
+
   if (!ans)
     return 0; /* failed to answer a question */
 
